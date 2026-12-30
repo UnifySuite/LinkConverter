@@ -1,6 +1,6 @@
 ; Script de Inno Setup para Link Converter (UnifySuite)
 #define MyAppName "Link Converter"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.8"
 #define MyAppPublisher "UnifySuite (Alan Dave)"
 #define MyAppURL "https://github.com/UnifySuite/LinkConverter"
 #define MyAppExeName "LinkConverter.exe"

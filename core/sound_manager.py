@@ -41,7 +41,7 @@ class SoundManager:
     def _load_preference(self) -> bool:
         if os.path.isfile(SOUND_CONFIG_FILE):
             try:
-                with open(SOUND_CONFIG_FILE, "r", encoding="utf-8") as f:
+                with open(SOUND_CONFIG_FILE, encoding="utf-8") as f:
                     data = json.load(f)
                     return data.get("sound_enabled", True)
             except Exception:

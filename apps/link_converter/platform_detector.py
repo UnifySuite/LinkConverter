@@ -1,92 +1,87 @@
 """
-Módulo para detectar la plataforma y el tipo de contenido de una URL.
+apps/link_converter/platform_detector.py
+────────────────────────────────────────
+Detecta la plataforma y el tipo de contenido de una URL analizando su hostname
+real (sin falsos positivos como `netflix.com` -> `x.com`).
 
-Returns a 4-tuple:  (nombre, icono, content_type, allow_types)
-  - nombre       : str   — nombre de la plataforma
-  - icono        : str | None — nombre del archivo de ícono
-  - content_type : str   — tipo detectado: "video", "audio", "image", "any"
-  - allow_types  : list  — tipos de descarga permitidos para esta URL
-                           e.g. ["video","audio"], ["image"], ["audio"]
+Devuelve una tupla de 4 elementos: (nombre, icono, content_type, allow_types)
+  - nombre       : str        — nombre de la plataforma
+  - icono        : str | None — nombre del archivo de ícono en assets/apps/link_converter
+  - content_type : str        — "video" | "audio" | "image" | "any"
+  - allow_types  : list[str]  — tipos permitidos, ej. ["video", "audio"], ["image"], ["audio"]
 """
 
-import re
+from __future__ import annotations
 
-# ── Extensiones de imagen que pueden aparecer directamente en la URL ──────────
+from urllib.parse import urlparse
+
 IMAGE_EXTENSIONS = (
-    ".jpg", ".jpeg", ".png", ".gif", ".webp",
-    ".bmp", ".tiff", ".tif", ".svg", ".avif",
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".gif",
+    ".webp",
+    ".bmp",
+    ".tiff",
+    ".tif",
+    ".svg",
+    ".avif",
 )
 
-# ── Mapeo de plataformas multimedia ──────────────────────────────────────────
-# (regex_pattern, nombre, icono, content_type, allow_types)
-PLATFORM_MAP = [
-    # ── Solo audio ────────────────────────────────────────────────
-    (r"soundcloud\.com",
-     "SoundCloud",   "soundcloud.png",  "audio",  ["audio"]),
-
-    # ── Video + audio ─────────────────────────────────────────────
-    (r"(youtube\.com|youtu\.be)",
-     "YouTube",      "youtube.png",     "video",  ["video", "audio"]),
-
-    (r"tiktok\.com",
-     "TikTok",       "tiktok.png",      "video",  ["video", "audio"]),
-
-    (r"twitch\.tv",
-     "Twitch",       "twitch.webp",     "video",  ["video", "audio"]),
-
-    (r"vimeo\.com",
-     "Vimeo",        "vimeo.png",       "video",  ["video", "audio"]),
-
-    (r"(facebook\.com|fb\.com|fb\.watch)",
-     "Facebook",     "facebook.png",    "video",  ["video", "audio"]),
-
-    (r"(twitter\.com|x\.com)",
-     "X / Twitter",  "x.png",           "any",    ["video", "audio", "image"]),
-
-    # ── Imágenes ──────────────────────────────────────────────────
-    (r"(imgur\.com)",
-     "Imgur",        None,              "image",  ["image"]),
-
-    (r"(pinterest\.com|pin\.it)",
-     "Pinterest",    None,              "image",  ["image"]),
-
-    # ── Instagram: puede ser video o imagen ───────────────────────
-    (r"instagram\.com",
-     "Instagram",    "instagram.png",   "any",    ["video", "audio", "image"]),
+# (domains_tuple, nombre, icono, content_type, allow_types)
+PLATFORM_MAP: list[tuple[tuple[str, ...], str, str | None, str, list[str]]] = [
+    # Solo audio
+    (("soundcloud.com", "on.soundcloud.com"), "SoundCloud", "soundcloud.png", "audio", ["audio"]),
+    # Video + audio
+    (("youtube.com", "youtu.be", "music.youtube.com"), "YouTube", "youtube.png", "video", ["video", "audio"]),
+    (("tiktok.com", "vm.tiktok.com", "vt.tiktok.com"), "TikTok", "tiktok.png", "video", ["video", "audio"]),
+    (("twitch.tv", "clips.twitch.tv"), "Twitch", "twitch.png", "video", ["video", "audio"]),
+    (("vimeo.com",), "Vimeo", "vimeo.png", "video", ["video", "audio"]),
+    (("facebook.com", "fb.com", "fb.watch"), "Facebook", "facebook.png", "video", ["video", "audio"]),
+    (("twitter.com", "x.com", "t.co"), "X / Twitter", "x.png", "any", ["video", "audio", "image"]),
+    # Imágenes
+    (("imgur.com", "i.imgur.com"), "Imgur", None, "image", ["image"]),
+    (("pinterest.com", "pin.it"), "Pinterest", None, "image", ["image"]),
+    # Instagram: video o imagen
+    (("instagram.com", "instagr.am"), "Instagram", "instagram.png", "any", ["video", "audio", "image"]),
 ]
 
 
-def detect_platform(url: str) -> tuple:
-    """
-    Detecta la plataforma y el tipo de contenido de una URL.
+def _host_matches(host: str, domain: str) -> bool:
+    """True si `host` es exactamente `domain` o un subdominio suyo."""
+    return host == domain or host.endswith(f".{domain}")
 
-    Returns:
-        (nombre, icono, content_type, allow_types)
-        content_type: "video" | "audio" | "image" | "any"
-        allow_types : lista de tipos permitidos para descargar
-    """
-    url_clean = url.strip()
-    url_lower = url_clean.lower()
 
-    # ── 1. Detectar por extensión de imagen directa ───────────────
+def detect_platform(url: str) -> tuple[str, str | None, str, list[str]]:
+    """
+    Detecta la plataforma y tipo de contenido de una URL.
+    """
+    url_clean = (url or "").strip()
+    if not url_clean:
+        return ("URL detectada", None, "any", ["video", "audio", "image"])
+
     try:
-        path = url_lower.split("?")[0].split("#")[0]
-        if any(path.endswith(ext) for ext in IMAGE_EXTENSIONS):
-            return ("Imagen directa", None, "image", ["image"])
+        parsed = urlparse(url_clean if "://" in url_clean else f"https://{url_clean}")
+        path_lower = (parsed.path or "").lower()
+        host = (parsed.hostname or "").lower()
     except Exception:
-        pass
+        return ("URL detectada", None, "any", ["video", "audio", "image"])
 
-    # ── 2. Detectar por plataforma conocida ───────────────────────
-    for pattern, name, icon, ctype, allow in PLATFORM_MAP:
-        if re.search(pattern, url_lower):
-            return (name, icon, ctype, allow)
+    # 1. Extensión de imagen directa
+    if any(path_lower.endswith(ext) for ext in IMAGE_EXTENSIONS):
+        return ("Imagen directa", None, "image", ["image"])
 
-    # ── 3. Desconocida — permitir todo ───────────────────────────
+    # 2. Plataforma conocida por hostname exacto/subdominio
+    if host:
+        for domains, name, icon, ctype, allow in PLATFORM_MAP:
+            if any(_host_matches(host, d) for d in domains):
+                return (name, icon, ctype, list(allow))
+
+    # 3. Plataforma desconocida — permitir todo
     return ("URL detectada", None, "any", ["video", "audio", "image"])
 
 
-# ── Helpers de compatibilidad (usados por código viejo) ──────────────────────
 def is_audio_only(url: str) -> bool:
-    """True si la plataforma sólo soporta descarga de audio."""
+    """True si la plataforma solo soporta descarga de audio."""
     _, _, ctype, _ = detect_platform(url)
     return ctype == "audio"

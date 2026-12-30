@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Auto-actualizador standalone para Convertidor de Links (UnifySuite Ecosystem).
 Verifica releases en GitHub sin dependencias externas (solo stdlib + PyQt6)
@@ -17,7 +16,7 @@ import tempfile
 import urllib.error
 import urllib.request
 import webbrowser
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont
@@ -54,19 +53,22 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 def _build_ssl_context() -> ssl.SSLContext:
     try:
-        return ssl.create_default_context()
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
     except Exception:
-        return ssl._create_unverified_context()
+        return ssl.create_default_context()
 
 
-def _request_headers() -> Dict[str, str]:
+def _request_headers(include_auth: bool = False) -> dict[str, str]:
     headers = {
         "User-Agent": f"UnifySuite-{APP_ID}-Updater",
         "Accept": "application/vnd.github+json",
     }
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
+    if include_auth:
+        token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
     return headers
 
 
@@ -111,7 +113,7 @@ def get_current_version() -> str:
         vf = os.path.join(base, "version.json")
         if os.path.isfile(vf):
             try:
-                with open(vf, "r", encoding="utf-8") as fh:
+                with open(vf, encoding="utf-8") as fh:
                     data = json.load(fh)
                 v = str(data.get("version", "")).strip().lstrip("vV")
                 if v:
@@ -124,7 +126,7 @@ def get_current_version() -> str:
             home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
             iv_file = os.path.join(home, ".unifysuite", "installed_versions.json")
             if os.path.isfile(iv_file):
-                with open(iv_file, "r", encoding="utf-8") as fh:
+                with open(iv_file, encoding="utf-8") as fh:
                     versions = json.load(fh)
                 v = str(versions.get(APP_ID, "")).strip().lstrip("vV")
                 if v:
@@ -135,7 +137,7 @@ def get_current_version() -> str:
     return DEFAULT_VERSION.strip().lstrip("vV")
 
 
-def parse_version_tuple(version_str: str) -> Tuple[int, ...]:
+def parse_version_tuple(version_str: str) -> tuple[int, ...]:
     """Convierte 'v2.4.1-beta' o '1.2' en una tupla numérica comparable."""
     cleaned = str(version_str or "").strip().lstrip("vV")
     numeric_head = cleaned.split("-", 1)[0]
@@ -187,8 +189,8 @@ def _check_latest_tag_via_redirect(timeout: float = 5.0) -> str:
     return ""
 
 
-def _fetch_release_json(timeout: float = 6.0) -> Optional[Dict[str, Any]]:
-    req = urllib.request.Request(API_URL, headers=_request_headers(), method="GET")
+def _fetch_release_json(timeout: float = 6.0) -> dict[str, Any] | None:
+    req = urllib.request.Request(API_URL, headers=_request_headers(include_auth=True), method="GET")
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=_build_ssl_context()) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
@@ -198,15 +200,15 @@ def _fetch_release_json(timeout: float = 6.0) -> Optional[Dict[str, Any]]:
 
 
 def _select_release_asset(
-    assets: list[Dict[str, Any]], portable_mode: bool
-) -> Tuple[Optional[str], str, float]:
+    assets: list[dict[str, Any]], portable_mode: bool
+) -> tuple[str | None, str, float]:
     excluded = {name.lower() for name in EXCLUDED_ASSETS}
     candidates = [
         a for a in assets
         if str(a.get("name", "")).lower() not in excluded
     ]
 
-    def _pick(exts: Tuple[str, ...], prefer_setup: bool = False) -> Optional[Dict[str, Any]]:
+    def _pick(exts: tuple[str, ...], prefer_setup: bool = False) -> dict[str, Any] | None:
         if prefer_setup:
             for a in candidates:
                 n = str(a.get("name", "")).lower()
@@ -234,16 +236,16 @@ def _select_release_asset(
 
 
 def fetch_latest_release(
-    current_version: Optional[str] = None,
+    current_version: str | None = None,
     timeout: float = 5.0,
-) -> Optional[Dict[str, Any]]:
+) -> dict[str, Any] | None:
     """
     Devuelve un dict con información de la actualización si existe una versión mayor,
     o None si ya está al día o no hay conexión.
     """
     curr_v = (current_version or get_current_version()).strip().lstrip("vV")
     raw_tag = _check_latest_tag_via_redirect(timeout=timeout)
-    data: Optional[Dict[str, Any]] = None
+    data: dict[str, Any] | None = None
 
     if raw_tag:
         lat_v = extract_version_from_tag(raw_tag)
@@ -262,7 +264,7 @@ def fetch_latest_release(
 
     portable_mode = is_portable_launcher_install()
     notes = ""
-    download_url: Optional[str] = None
+    download_url: str | None = None
     asset_name = ""
     size_mb = 0.0
     release_url = f"https://github.com/{GITHUB_REPO}/releases/tag/{raw_tag}"
@@ -358,7 +360,7 @@ class CheckUpdateThread(QThread):
     update_available = pyqtSignal(str, str, str, float)
     update_info_ready = pyqtSignal(dict)
 
-    def __init__(self, parent=None, current_version: Optional[str] = None):
+    def __init__(self, parent=None, current_version: str | None = None):
         super().__init__(parent)
         self._current_version = current_version
 
@@ -387,6 +389,7 @@ def _launch_portable_zip_updater(zip_path: str, target_version: str) -> None:
     home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
     installed_json = os.path.join(home, ".unifysuite", "installed_versions.json")
 
+    safe_ver = str(target_version or "").replace("'", "''")
     script_path = os.path.join(
         tempfile.gettempdir(), f"mh_update_{APP_ID}_{pid}.ps1"
     )
@@ -402,11 +405,11 @@ $exePath = '{exe_path.replace("'", "''")}'
 $verFile = Join-Path $appDir 'version.json'
 $hubFile = '{installed_json.replace("'", "''")}'
 Expand-Archive -Path $zipPath -DestinationPath $appDir -Force
-@{{ version = '{target_version}' }} | ConvertTo-Json | Set-Content -Path $verFile -Encoding utf8
+@{{ version = '{safe_ver}' }} | ConvertTo-Json | Set-Content -Path $verFile -Encoding utf8
 if (Test-Path $hubFile) {{
     try {{
         $obj = Get-Content $hubFile -Raw | ConvertFrom-Json
-        $obj | Add-Member -NotePropertyName '{APP_ID}' -NotePropertyValue '{target_version}' -Force
+        $obj | Add-Member -NotePropertyName '{APP_ID}' -NotePropertyValue '{safe_ver}' -Force
         $obj | ConvertTo-Json | Set-Content -Path $hubFile -Encoding utf8
     }} catch {{}}
 }}
@@ -445,10 +448,10 @@ class UpdateDialog(QDialog):
         size_mb: float = 0.0,
         parent=None,
         *,
-        current_version: Optional[str] = None,
-        release_url: Optional[str] = None,
-        asset_name: Optional[str] = None,
-        is_portable: Optional[bool] = None,
+        current_version: str | None = None,
+        release_url: str | None = None,
+        asset_name: str | None = None,
+        is_portable: bool | None = None,
     ):
         super().__init__(parent)
         self.version = str(version).lstrip("vV")
@@ -462,7 +465,7 @@ class UpdateDialog(QDialog):
         self.is_portable = (
             is_portable_launcher_install() if is_portable is None else bool(is_portable)
         )
-        self.download_thread: Optional[DownloadThread] = None
+        self.download_thread: DownloadThread | None = None
 
         self.setWindowTitle(f"Actualización disponible — {APP_NAME}")
         self.setMinimumSize(500, 410)
@@ -600,7 +603,8 @@ class UpdateDialog(QDialog):
         self.info_label.setText("Descargando actualización...")
 
         ext = ".zip" if self.download_url.lower().endswith(".zip") else ".exe"
-        safe_name = self.asset_name or f"{APP_ID}_Update_{self.version}{ext}"
+        raw_name = os.path.basename(self.asset_name or "")
+        safe_name = raw_name or f"{APP_ID}_Update_{self.version}{ext}"
         save_path = os.path.join(tempfile.gettempdir(), safe_name)
 
         self.download_thread = DownloadThread(self.download_url, save_path, self)
@@ -628,8 +632,8 @@ class UpdateDialog(QDialog):
             )
             try:
                 _launch_portable_zip_updater(save_path, self.version)
+                self.accept()
                 QApplication.quit()
-                sys.exit(0)
             except Exception as exc:
                 QMessageBox.critical(
                     self,
@@ -651,8 +655,8 @@ class UpdateDialog(QDialog):
                     os.startfile(save_path)
                 else:
                     subprocess.Popen([save_path])
+                self.accept()
                 QApplication.quit()
-                sys.exit(0)
             except Exception as exc:
                 QMessageBox.critical(
                     self,

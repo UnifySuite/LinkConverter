@@ -14,6 +14,15 @@ Usage anywhere:
 
 from __future__ import annotations
 
+import json
+import os
+
+_UI_CONFIG_FILE = os.path.join(
+    os.environ.get("USERPROFILE") or os.path.expanduser("~"),
+    ".unifysuite",
+    "ui_config.json",
+)
+
 
 # ──────────────────────────────────────────────────────────────────────────────
 #  Color palettes
@@ -22,12 +31,13 @@ from __future__ import annotations
 _APP_COLORS_LIGHT = {
     "bg":           "#FAF7F4",
     "card":         "#FFFFFF",
-    "text_main":    "#4B362D",
-    "text_muted":   "#7A5A49",
-    "border":       "#E9D8CD",
-    "accent":       "#E7BFA7",
-    "accent_hover": "#DFAE90",
-    "accent_soft":  "#F8EEE8",
+    "text_main":    "#3B2A22",
+    "text_muted":   "#6E5142",
+    "border":       "#E4CFC1",
+    "accent":       "#B85D3B",
+    "accent_hover": "#9E4B2D",
+    "accent_text":  "#FFFFFF",
+    "accent_soft":  "#F6EAE2",
     "drop_bg":      "#FCF6F1",
 }
 
@@ -39,6 +49,7 @@ _APP_COLORS_DARK = {
     "border":       "#2E2E45",
     "accent":       "#6C63FF",
     "accent_hover": "#7C73FF",
+    "accent_text":  "#FFFFFF",
     "accent_soft":  "#252535",
     "drop_bg":      "#1A1A2A",
 }
@@ -338,13 +349,39 @@ def _build_hub_styles(h: dict) -> dict:
 # ──────────────────────────────────────────────────────────────────────────────
 
 class ThemeManager:
-    _inst: "ThemeManager | None" = None
+    _inst: ThemeManager | None = None
 
     def __init__(self):
-        self._dark = False
+        self._dark = self._load_preference()
+
+    def _load_preference(self) -> bool:
+        if os.path.isfile(_UI_CONFIG_FILE):
+            try:
+                with open(_UI_CONFIG_FILE, encoding="utf-8") as fh:
+                    data = json.load(fh)
+                return bool(data.get("dark_mode", False))
+            except Exception:
+                pass
+        return False
+
+    def _save_preference(self) -> None:
+        try:
+            os.makedirs(os.path.dirname(_UI_CONFIG_FILE), exist_ok=True)
+            data = {}
+            if os.path.isfile(_UI_CONFIG_FILE):
+                try:
+                    with open(_UI_CONFIG_FILE, encoding="utf-8") as fh:
+                        data = json.load(fh)
+                except Exception:
+                    data = {}
+            data["dark_mode"] = self._dark
+            with open(_UI_CONFIG_FILE, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, indent=2)
+        except Exception:
+            pass
 
     @classmethod
-    def instance(cls) -> "ThemeManager":
+    def instance(cls) -> ThemeManager:
         if cls._inst is None:
             cls._inst = cls()
         return cls._inst
@@ -355,10 +392,12 @@ class ThemeManager:
         return self._dark
 
     def set_dark(self, value: bool) -> None:
-        self._dark = value
+        self._dark = bool(value)
+        self._save_preference()
 
     def toggle(self) -> bool:
         self._dark = not self._dark
+        self._save_preference()
         return self._dark
 
     # ── Style accessors ──────────────────────────────────────────────────────

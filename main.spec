@@ -9,12 +9,19 @@ from PyInstaller.utils.hooks import collect_submodules
 hidden_imports = [
     'PyQt6.QtCore',
     'PyQt6.QtGui',
+    'PyQt6.QtNetwork',
     'PyQt6.QtWidgets',
+    'PIL',
+    'PIL.Image',
     'yt_dlp',
     'imageio_ffmpeg',
+    'core.config',
+    'core.logging_config',
+    'core.sound_manager',
+    'core.theme_manager',
+    'core.updater',
 ]
 hidden_imports += collect_submodules('apps.link_converter')
-hidden_imports += collect_submodules('core')
 hidden_imports += collect_submodules('yt_dlp')
 
 datas = [
@@ -33,7 +40,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['tkinter'],
+    excludes=['tkinter', 'core.ui'],
     noarchive=False,
     optimize=0,
 )
